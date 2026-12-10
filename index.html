@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Congestion from a Google travel time matrix: a worked example with eight vertices</title>
+<meta name="description" content="Interactive worked example: an O–D travel time matrix queried at peak and free-flow times, and the travel time index (TTI) and delay computed for each pair and each origin.">
+<style>
+:root{
+  --bg:#ffffff; --fg:#1a1a1a; --muted:#5f5e5a; --faint:#8a8984; --line:#e4e2dc; --panel:#f6f5f1;
+  --accent:#1f6fd1; --accent-rgb:31,111,209; --teal:#0f6e56; --teal-bg:#e1f5ee; --coral:#993c1d; --coral-bg:#faece7;
+  --good:#2f7d32; --warn:#a86a00; --bad:#b3261e;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#161616; --fg:#ececec; --muted:#a8a7a2; --faint:#7d7c78; --line:#2e2e2c; --panel:#202020;
+    --accent:#5aa2f0; --accent-rgb:90,162,240; --teal:#5dcaa5; --teal-bg:#0f2b24; --coral:#f0997b; --coral-bg:#2e1a12;
+    --good:#7fc783; --warn:#e5b04a; --bad:#f0877f; }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+main{max-width:920px;margin:0 auto;padding:40px 20px 64px}
+h1{font-size:30px;line-height:1.25;margin:0 0 8px;font-weight:650;letter-spacing:-.01em}
+h2{font-size:21px;margin:44px 0 10px;font-weight:620}
+h3{font-size:16px;margin:24px 0 6px;font-weight:620}
+p{margin:0 0 14px}
+.lead{font-size:18px;color:var(--muted);margin-bottom:6px}
+.meta{font-size:13px;color:var(--faint)}
+a{color:var(--accent)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;background:var(--panel);padding:1px 5px;border-radius:4px}
+.note{border-left:3px solid var(--accent);background:var(--panel);padding:10px 14px;margin:18px 0;font-size:14px}
+.formula{font-family:"Cambria Math","STIX Two Math",Georgia,serif;font-size:17px;background:var(--panel);border-radius:8px;padding:12px 16px;margin:10px 0 16px;overflow-x:auto}
+.formula div{margin:3px 0}
+.controls{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:14px;color:var(--muted);margin:12px 0}
+.controls label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:5px 12px;font-size:14px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;align-items:start}
+@media (max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figcaption{font-size:13px;color:var(--faint);margin-top:6px}
+svg text{font-family:inherit}
+.vx{cursor:pointer}
+.vx:focus{outline:none}
+.vx:focus-visible circle{stroke:var(--accent);stroke-width:3}
+.mx{display:grid;gap:2px;font-size:12px;font-variant-numeric:tabular-nums}
+.mx div{min-height:28px;display:flex;align-items:center;justify-content:center;border-radius:3px}
+.mx .hd{color:var(--muted);font-size:11px}
+.mx .rl{cursor:pointer;color:var(--muted)}
+.mx .rl.on{color:var(--fg);font-weight:650}
+.mx .cell.on{outline:1.5px solid var(--fg);outline-offset:-1.5px}
+.mx .mean{background:var(--panel);font-weight:600}
+.scale{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:8px}
+.scale .bar{flex:1;height:8px;border-radius:2px;background:linear-gradient(90deg,rgba(var(--accent-rgb),.07),rgba(var(--accent-rgb),.9))}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0}
+.card{background:var(--panel);border-radius:8px;padding:10px 14px}
+.card span{display:block;font-size:12px;color:var(--muted)}
+.card b{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}
+th{font-weight:600;color:var(--muted);font-size:13px}
+th:first-child,td:first-child{text-align:left}
+tfoot td{font-weight:650;border-bottom:none}
+.tag{font-size:11px;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.t-free{background:rgba(47,125,50,.14);color:var(--good)}
+.t-mod{background:rgba(168,106,0,.15);color:var(--warn)}
+.t-heavy{background:rgba(179,38,30,.13);color:var(--bad)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:10px 0}
+.steps li{counter-increment:s;position:relative;padding:0 0 10px 38px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:26px;height:26px;border-radius:50%;background:var(--panel);color:var(--muted);font-size:13px;font-weight:650;display:flex;align-items:center;justify-content:center}
+.k-api{color:var(--teal)} .k-calc{color:var(--coral)}
+.loader{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0}
+.loader label{display:block;background:var(--panel);border-radius:8px;padding:10px 14px;font-size:14px}
+.loader input{display:block;margin-top:6px;font-size:13px;max-width:100%}
+button.btn{font:inherit;font-size:14px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+button.btn:hover{background:var(--panel)}
+#status{font-size:14px;margin-top:8px}
+#status.err{color:var(--bad)}
+.badge{display:inline-block;font-size:12px;padding:2px 10px;border-radius:999px;background:var(--panel);color:var(--muted);margin-left:6px;vertical-align:middle}
+ol.refs{padding-left:20px;font-size:14px}
+ol.refs li{margin-bottom:8px}
+ol.refs a,ol.refs code{overflow-wrap:anywhere}
+footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--faint)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Measuring congestion from a Google travel time matrix</h1>
+  <p class="lead">A worked example with eight vertices in one bounding box: every origin–destination pair is queried at a peak and at a free-flow departure time, and the difference becomes a congestion index for each pair and each origin.</p>
+  <p class="meta">Two-scenario design after Cohen &amp; Gil (2020) · travel times in the default example are simulated</p>
+</header>
+
+<section aria-labelledby="s-idea">
+  <h2 id="s-idea">The idea</h2>
+  <p>A web routing service such as the Google Routes API returns a driving time for any origin, destination and departure time. If the same pair of points is queried twice, once in the morning peak and once in the middle of the night, everything stays the same except the traffic: origin, destination, road network and routing engine. The difference between the two answers is therefore the effect of congestion.</p>
+  <p>Doing this for every pair of vertices in a study area gives two travel time matrices. Dividing one by the other, cell by cell, gives a matrix of <strong>travel time indices</strong>, and averaging each row gives one value per origin that can be mapped.</p>
+</section>
+
+<section aria-labelledby="s-example">
+  <h2 id="s-example">The example <span class="badge" id="data-badge">simulated data</span></h2>
+  <p id="example-intro">Eight vertices sit inside a bounding box around Luxembourg City (6.08–6.18° E, 49.58–49.64° N). With <span id="n-v">8</span> vertices there are <span id="n-pairs">8 × 7 = 56</span> ordered pairs; each is queried at both times. Select a vertex on the map or a row of the matrix to make it the origin.</p>
+
+  <div class="controls" role="group" aria-label="Metric shown">
+    <span>Show</span>
+    <div class="seg">
+      <button type="button" data-metric="tti" aria-pressed="true">TTI = T<sub>peak</sub> / T<sub>free</sub></button>
+      <button type="button" data-metric="del" aria-pressed="false">Delay = T<sub>peak</sub> − T<sub>free</sub></button>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <figure>
+      <svg id="map" viewBox="0 0 360 330" width="100%" role="img" aria-labelledby="map-title map-desc">
+        <title id="map-title">Vertices in the bounding box</title>
+        <desc id="map-desc">Numbered vertices inside a dashed bounding box. Lines run from the selected origin to every other vertex; darker and thicker lines mean more congestion.</desc>
+      </svg>
+      <figcaption>Lines from the selected origin; a stronger colour and a thicker line mean a higher value.</figcaption>
+    </figure>
+    <figure>
+      <div class="mx" id="mx" role="table" aria-label="Origin–destination matrix"></div>
+      <div class="scale" aria-hidden="true"><span id="lo"></span><span class="bar"></span><span id="hi"></span></div>
+      <figcaption>Rows are origins, columns destinations; a stronger colour means a higher value. The diagonal is empty: a vertex is not paired with itself. The last column is the row mean, the value mapped for that origin.</figcaption>
+    </figure>
+  </div>
+
+  <h3 id="sel-title">Origin vertex 1</h3>
+  <div class="cards" id="cards"></div>
+  <div style="overflow-x:auto">
+    <table id="tbl" aria-describedby="sel-title"></table>
+  </div>
+  <p class="meta" style="margin-top:8px">Class uses the Google-style colour thresholds of Elnaggar et al. (2025) on CI = TTI − 1: free ≤ 0.18, moderate 0.18–0.54, heavy &gt; 0.54.</p>
+</section>
+
+<section aria-labelledby="s-how">
+  <h2 id="s-how">How the index is computed</h2>
+  <ol class="steps">
+    <li><strong>Place the vertices.</strong> Grid-cell centroids, zone centroids or random points inside the bounding box (west, south, east, north).</li>
+    <li><strong>Build the pairs.</strong> Every ordered pair <em>i</em> → <em>j</em> with <em>i</em> ≠ <em>j</em>: <em>n</em>(<em>n</em> − 1) pairs per scenario.</li>
+    <li><strong class="k-api">Query at the peak time</strong> (here 08:30) to get <em>T</em><sub>peak</sub>(<em>i</em>, <em>j</em>).</li>
+    <li><strong class="k-api">Query at the free-flow time</strong> (here 03:30) to get <em>T</em><sub>free</sub>(<em>i</em>, <em>j</em>).</li>
+    <li><strong>Clean.</strong> Drop pairs with no route in either scenario, such as a point in a lake.</li>
+    <li><strong class="k-calc">Index for each pair</strong>, with the formulas below.</li>
+    <li><strong class="k-calc">Aggregate to each origin</strong> by averaging over its valid destinations, then map.</li>
+  </ol>
+
+  <div class="formula" aria-label="Formulas">
+    <div>Delay: &nbsp; D<sub>ij</sub> = T<sub>peak</sub>(i, j) − T<sub>free</sub>(i, j) &nbsp; (minutes)</div>
+    <div>Travel time index: &nbsp; TTI<sub>ij</sub> = T<sub>peak</sub>(i, j) / T<sub>free</sub>(i, j)</div>
+    <div>Relative delay: &nbsp; CI<sub>ij</sub> = TTI<sub>ij</sub> − 1</div>
+    <div>Origin value: &nbsp; TTI<sub>i</sub> = (1 / m) Σ<sub>j</sub> TTI<sub>ij</sub>, over the m valid destinations of i</div>
+  </div>
+
+  <h3>Two ways to aggregate</h3>
+  <p>The mean of the pair ratios gives every destination the same weight, so a short trip counts as much as a long one. The ratio of totals, Σ T<sub>peak</sub> / Σ T<sub>free</sub>, weights each trip by its length. Short trips often have higher ratios, partly because the fixed time to start and end a trip is a larger share of them, so the two values differ. The cards above show both; say which one you report.</p>
+
+  <h3>The free-flow baseline is a choice</h3>
+  <p>Studies define T<sub>free</sub> differently: one night-time query (Cohen &amp; Gil, 2020), mean speeds over early-morning hours (Elnaggar et al., 2025), the fastest of several daytime samples (Nevárez Rodríguez et al., 2025), or a mid-morning off-peak period. Daytime baselines already contain some traffic and give smaller indices, so values from studies with different baselines are not directly comparable.</p>
+</section>
+
+<section aria-labelledby="s-own">
+  <h2 id="s-own">Use your own results</h2>
+  <p>The companion scripts (<code>od_congestion.py</code> or <code>od_congestion.R</code>) query the Google Routes API and write <code>vertices.csv</code> and <code>pairs.csv</code>. Load both here to see your study area in place of the simulated example. The files are read in your browser and are not uploaded anywhere.</p>
+  <div class="loader">
+    <label>vertices.csv <span class="meta">(id, lon, lat)</span><input type="file" id="f-v" accept=".csv,text/csv"></label>
+    <label>pairs.csv <span class="meta">(origin, destination, t_peak_min, t_free_min, …)</span><input type="file" id="f-p" accept=".csv,text/csv"></label>
+  </div>
+  <button type="button" class="btn" id="b-load">Show my results</button>
+  <button type="button" class="btn" id="b-reset">Back to the simulated example</button>
+  <div id="status" role="status" aria-live="polite"></div>
+</section>
+
+<section aria-labelledby="s-refs">
+  <h2 id="s-refs">References</h2>
+  <ol class="refs">
+    <li>Cohen, J., &amp; Gil, J. (2020). Mapping the spatial distribution of the effects of urban traffic congestion: methodological exploration using web based services. <em>IOP Conference Series: Earth and Environmental Science</em>, 588(3), 032059. <a href="https://doi.org/10.1088/1755-1315/588/3/032059">doi:10.1088/1755-1315/588/3/032059</a></li>
+    <li>Wang, F., &amp; Xu, Y. (2011). Estimating O–D travel time matrix by Google Maps API: implementation, advantages, and implications. <em>Annals of GIS</em>, 17(4), 199–209. <a href="https://doi.org/10.1080/19475683.2011.625977">doi:10.1080/19475683.2011.625977</a></li>
+    <li>Elnaggar, G. R., Al-Hourani, S., &amp; Abutaha, R. (2025). Real-time urban congestion monitoring in Jeddah, Saudi Arabia, using the Google Maps API. <em>Sustainability</em>, 17(18), 8194. <a href="https://doi.org/10.3390/su17188194">doi:10.3390/su17188194</a></li>
+    <li>Nevárez Rodríguez, M. C., Vazquez Quintero, G., &amp; García González, C. G. (2025). Estimación de un índice de tráfico urbano mediante datos del servicio de Google Directions. <em>PAAKAT: Revista de Tecnología y Sociedad</em>, 15(28). <a href="https://doi.org/10.32870/Pk.a15n28.895">doi:10.32870/Pk.a15n28.895</a></li>
+    <li>Google. Routes API: Get a route matrix (<code>computeRouteMatrix</code>). <a href="https://developers.google.com/maps/documentation/routes/compute_route_matrix">developers.google.com/maps/documentation/routes/compute_route_matrix</a></li>
+  </ol>
+</section>
+
+<footer>
+  <p>In the default example the vertex coordinates are illustrative and the travel times are simulated, not Google output: T<sub>free</sub> is 1.5 minutes of start and end time plus road distance (1.35 × straight-line) at 40 km/h, and the peak slows the moving part more for routes passing near the centre (vertex 1). The page uses no external libraries and stores nothing.</p>
+</footer>
+</main>
+
+<script>
+(function(){
+"use strict";
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+
+/* ---------- simulated example ---------- */
+function simulated(){
+  const V = [[6.130,49.611],[6.100,49.628],[6.160,49.632],[6.170,49.600],[6.142,49.585],[6.098,49.588],[6.122,49.636],[6.088,49.610]]
+    .map((p,k)=>({id:String(k+1),lon:p[0],lat:p[1]}));
+  const kx = Math.cos(49.61*Math.PI/180)*111.32, ky = 110.57;
+  const km = (a,b)=>Math.hypot((a[0]-b[0])*kx,(a[1]-b[1])*ky);
+  const C = [V[0].lon,V[0].lat];
+  const P = new Map();
+  V.forEach((a,i)=>V.forEach((b,j)=>{
+    if(i===j) return;
+    const A=[a.lon,a.lat], B=[b.lon,b.lat];
+    const d = km(A,B)*1.35, mv = d/40*60;
+    const mid = [(A[0]+B[0])/2,(A[1]+B[1])/2];
+    const f = 1.2 + 0.9*Math.exp(-km(mid,C)/1.6) + 0.35*Math.exp(-Math.min(km(A,C),km(B,C))/1.2);
+    P.set(a.id+"|"+b.id,{tf:1.5+mv, tp:1.5+mv*f, km:d});
+  }));
+  return {V, P, bbox:{w:6.08,s:49.58,e:6.18,n:49.64}, simulated:true};
+}
+
+/* ---------- state ---------- */
+let D = simulated(), sel = 0, metric = "tti";
+const INTRO = $("example-intro").innerHTML;
+
+const val = (o,d)=>{ const p = D.P.get(o+"|"+d); if(!p) return null; return metric==="tti" ? p.tp/p.tf : p.tp-p.tf; };
+const fmt = v => v==null ? "–" : (metric==="tti" ? v.toFixed(2) : v.toFixed(1));
+function range(){
+  let lo=Infinity, hi=-Infinity;
+  D.P.forEach(p=>{ const v = metric==="tti"? p.tp/p.tf : p.tp-p.tf; if(v<lo) lo=v; if(v>hi) hi=v; });
+  if(!isFinite(lo)) { lo=0; hi=1; }
+  return [lo,hi];
+}
+const t01 = (v,[a,b]) => b>a ? (v-a)/(b-a) : .5;
+const accent = () => getComputedStyle(document.documentElement).getPropertyValue("--accent-rgb").trim() || "31,111,209";
+
+/* ---------- map ---------- */
+function drawMap(){
+  const svg = $("map");
+  while(svg.childNodes.length>2) svg.removeChild(svg.lastChild);
+  const {w,s,e,n} = D.bbox, lat0 = (s+n)/2, kx = Math.cos(lat0*Math.PI/180);
+  const Wkm = (e-w)*kx, Hkm = (n-s);
+  const box = {x:30,y:26,W:300,H:270};
+  const sc = Math.min(box.W/Wkm, box.H/Hkm);
+  const ox = box.x + (box.W - Wkm*sc)/2, oy = box.y + (box.H - Hkm*sc)/2;
+  const X = lon => ox + (lon-w)*kx*sc, Y = lat => oy + (n-lat)*sc;
+  const el = (tag, attrs, parent=svg) => { const x=document.createElementNS(NS,tag); for(const k in attrs) x.setAttribute(k,attrs[k]); parent.appendChild(x); return x; };
+  el("rect",{x:X(w),y:Y(n),width:X(e)-X(w),height:Y(s)-Y(n),fill:"none",stroke:"var(--faint)","stroke-dasharray":"4 3","stroke-width":1});
+  const t1 = el("text",{x:X(w),y:Y(n)-7,"font-size":11,fill:"var(--muted)"}); t1.textContent = `${w.toFixed(3)}, ${n.toFixed(3)}`;
+  const t2 = el("text",{x:X(e),y:Y(s)+16,"font-size":11,fill:"var(--muted)","text-anchor":"end"}); t2.textContent = `${e.toFixed(3)}, ${s.toFixed(3)}`;
+  const r = range(), rgb = accent(), o = D.V[sel];
+  D.V.forEach((d,j)=>{
+    if(j===sel) return;
+    const v = val(o.id,d.id); if(v==null) return;
+    const t = t01(v,r);
+    el("line",{x1:X(o.lon),y1:Y(o.lat),x2:X(d.lon),y2:Y(d.lat),stroke:`rgba(${rgb},${(.22+.78*t).toFixed(2)})`,"stroke-width":(1+3.2*t).toFixed(1),"stroke-linecap":"round"});
+  });
+  const rad = D.V.length>20 ? 7 : 12;
+  D.V.forEach((d,i)=>{
+    const on = i===sel;
+    const g = el("g",{class:"vx",tabindex:0,role:"button","aria-label":`Vertex ${d.id}${on?", selected origin":""}`});
+    el("circle",{cx:X(d.lon),cy:Y(d.lat),r:rad,fill:on?"var(--accent)":"var(--bg)",stroke:on?"var(--accent)":"var(--muted)","stroke-width":1.2},g);
+    if(D.V.length<=40){ const tx = el("text",{x:X(d.lon),y:Y(d.lat),"text-anchor":"middle","dominant-baseline":"central","font-size":rad>8?12:9,"font-weight":600,fill:on?"#fff":"var(--fg)"},g); tx.textContent = d.id; }
+    g.addEventListener("click",()=>pick(i));
+    g.addEventListener("keydown",ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(i);} });
+  });
+}
+
+/* ---------- matrix ---------- */
+function drawMatrix(){
+  const mx = $("mx"), N = D.V.length, r = range(), rgb = accent();
+  if(N>16){ mx.style.display="block"; mx.innerHTML = `<p class="meta">The matrix is shown for up to 16 vertices; this data set has ${N}. Select an origin on the map.</p>`; $("lo").textContent=fmt(r[0]); $("hi").textContent=fmt(r[1]); return; }
+  mx.style.display="grid";
+  mx.style.gridTemplateColumns = `34px repeat(${N}, minmax(0,1fr)) 48px`;
+  let h = `<div role="columnheader"></div>` + D.V.map(d=>`<div class="hd" role="columnheader">${d.id}</div>`).join("") + `<div class="hd" role="columnheader">mean</div>`;
+  D.V.forEach((o,i)=>{
+    let sum=0, m=0;
+    h += `<div class="rl${i===sel?" on":""}" role="rowheader" tabindex="0" data-i="${i}">${o.id}</div>`;
+    D.V.forEach((d,j)=>{
+      if(i===j){ h += `<div class="hd" role="cell">–</div>`; return; }
+      const v = val(o.id,d.id);
+      if(v==null){ h += `<div class="hd" role="cell" title="no route">n/r</div>`; return; }
+      sum+=v; m++;
+      const t = t01(v,r);
+      h += `<div class="cell${i===sel?" on":""}" role="cell" style="background:rgba(${rgb},${(.07+.83*t).toFixed(3)});color:${t>.62?"#fff":"var(--fg)"}">${fmt(v)}</div>`;
+    });
+    h += `<div class="mean" role="cell">${m?fmt(sum/m):"–"}</div>`;
+  });
+  mx.innerHTML = h;
+  mx.querySelectorAll(".rl").forEach(e=>{
+    e.addEventListener("click",()=>pick(+e.dataset.i));
+    e.addEventListener("keydown",ev=>{ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(+e.dataset.i);} });
+  });
+  $("lo").textContent = fmt(r[0]); $("hi").textContent = fmt(r[1]);
+}
+
+/* ---------- selected origin ---------- */
+function cls(ci){ return ci<=0.18 ? ["Free","t-free"] : ci<=0.54 ? ["Moderate","t-mod"] : ["Heavy","t-heavy"]; }
+function drawDetail(){
+  const o = D.V[sel];
+  $("sel-title").textContent = `Origin vertex ${o.id}`;
+  let sf=0, sp=0, st=0, sd=0, m=0;
+  let rows = `<thead><tr><th scope="col">Pair</th><th scope="col">Road km</th><th scope="col">T free (min)</th><th scope="col">T peak (min)</th><th scope="col">Delay (min)</th><th scope="col">TTI</th><th scope="col">Class</th></tr></thead><tbody>`;
+  D.V.forEach(d=>{
+    if(d.id===o.id) return;
+    const p = D.P.get(o.id+"|"+d.id);
+    if(!p){ rows += `<tr><td>${o.id} → ${d.id}</td><td colspan="6" style="text-align:left;color:var(--faint)">no route in one or both scenarios, left out</td></tr>`; return; }
+    const tti = p.tp/p.tf, c = cls(tti-1);
+    sf+=p.tf; sp+=p.tp; st+=tti; sd+=p.tp-p.tf; m++;
+    rows += `<tr><td>${o.id} → ${d.id}</td><td>${p.km!=null&&isFinite(p.km)?p.km.toFixed(1):"–"}</td><td>${p.tf.toFixed(1)}</td><td>${p.tp.toFixed(1)}</td><td>${(p.tp-p.tf).toFixed(1)}</td><td>${tti.toFixed(2)}</td><td><span class="tag ${c[1]}">${c[0]}</span></td></tr>`;
+  });
+  rows += `</tbody>`;
+  if(m) rows += `<tfoot><tr><td>Mean of ${m}</td><td></td><td>${(sf/m).toFixed(1)}</td><td>${(sp/m).toFixed(1)}</td><td>${(sd/m).toFixed(1)}</td><td>${(st/m).toFixed(2)}</td><td></td></tr></tfoot>`;
+  $("tbl").innerHTML = rows;
+  $("cards").innerHTML = m ? `
+    <div class="card"><span>Mean TTI (mean of ratios)</span><b>${(st/m).toFixed(2)}</b></div>
+    <div class="card"><span>TTI from totals (Σ peak / Σ free)</span><b>${(sp/sf).toFixed(2)}</b></div>
+    <div class="card"><span>Mean delay</span><b>${(sd/m).toFixed(1)} min</b></div>
+    <div class="card"><span>Valid destinations</span><b>${m} of ${D.V.length-1}</b></div>` :
+    `<div class="card"><span>Valid destinations</span><b>0</b></div>`;
+}
+
+function drawAll(){ drawMap(); drawMatrix(); drawDetail(); }
+function pick(i){ sel=i; drawAll(); }
+
+document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",()=>{
+  metric = b.dataset.metric;
+  document.querySelectorAll(".seg button").forEach(x=>x.setAttribute("aria-pressed", String(x===b)));
+  drawAll();
+}));
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", drawAll);
+
+/* ---------- loading the scripts' CSV output ---------- */
+function parseCSV(text){
+  const rows=[]; let row=[], f="", q=false;
+  for(let k=0;k<text.length;k++){
+    const c=text[k];
+    if(q){ if(c==='"'){ if(text[k+1]==='"'){ f+='"'; k++; } else q=false; } else f+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){ row.push(f); f=""; }
+    else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[k+1]==='\n') k++; row.push(f); rows.push(row); row=[]; f=""; }
+    else f+=c;
+  }
+  if(f!==""||row.length){ row.push(f); rows.push(row); }
+  const head = (rows.shift()||[]).map(h=>h.trim().replace(/^﻿/,""));
+  return rows.filter(r=>r.some(x=>x.trim()!=="")).map(r=>Object.fromEntries(head.map((h,k)=>[h,(r[k]??"").trim()])));
+}
+const readFile = f => new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(r.error); r.readAsText(f); });
+function status(msg, err){ const s=$("status"); s.textContent=msg; s.className = err ? "err" : ""; }
+
+$("b-load").addEventListener("click", async ()=>{
+  const fv=$("f-v").files[0], fp=$("f-p").files[0];
+  if(!fv||!fp){ status("Choose both files first: vertices.csv and pairs.csv.", true); return; }
+  try{
+    const vr = parseCSV(await readFile(fv)), pr = parseCSV(await readFile(fp));
+    for(const c of ["id","lon","lat"]) if(!(c in (vr[0]||{}))) throw new Error(`vertices.csv needs a column named "${c}".`);
+    for(const c of ["origin","destination","t_peak_min","t_free_min"]) if(!(c in (pr[0]||{}))) throw new Error(`pairs.csv needs a column named "${c}".`);
+    const V = vr.map(r=>({id:String(r.id),lon:+r.lon,lat:+r.lat}));
+    if(V.some(v=>!isFinite(v.lon)||!isFinite(v.lat))) throw new Error("vertices.csv has a lon or lat that is not a number.");
+    if(V.length<2) throw new Error("vertices.csv needs at least two vertices.");
+    const ids = new Set(V.map(v=>v.id)), P = new Map(); let skipped=0;
+    pr.forEach(r=>{
+      const valid = r.valid===undefined || /^(true|1)$/i.test(r.valid);
+      const tp = parseFloat(r.t_peak_min), tf = parseFloat(r.t_free_min);
+      if(!valid || !isFinite(tp) || !isFinite(tf) || tf<=0 || !ids.has(String(r.origin)) || !ids.has(String(r.destination)) || String(r.origin)===String(r.destination)){ skipped++; return; }
+      P.set(String(r.origin)+"|"+String(r.destination), {tp, tf, km: r.distance_km!==undefined && r.distance_km!=="" ? parseFloat(r.distance_km) : NaN});
+    });
+    if(!P.size) throw new Error("No valid pairs found in pairs.csv.");
+    const lons=V.map(v=>v.lon), lats=V.map(v=>v.lat);
+    const padX=(Math.max(...lons)-Math.min(...lons))*.06||.005, padY=(Math.max(...lats)-Math.min(...lats))*.06||.005;
+    D = {V, P, bbox:{w:Math.min(...lons)-padX, s:Math.min(...lats)-padY, e:Math.max(...lons)+padX, n:Math.max(...lats)+padY}, simulated:false};
+    sel = 0;
+    $("data-badge").textContent = "your data";
+    $("example-intro").innerHTML = `Your ${V.length} vertices, from <code>${fv.name}</code> and <code>${fp.name}</code>. With ${V.length} vertices there are ${V.length} × ${V.length-1} = ${V.length*(V.length-1)} ordered pairs; ${P.size} have a route in both scenarios. Select a vertex on the map or a row of the matrix to make it the origin.`;
+    drawAll();
+    status(`Loaded ${V.length} vertices and ${P.size} valid pairs${skipped?`; ${skipped} rows left out (invalid, no route or self-pairs)`:""}.`);
+  }catch(e){ status(e.message || String(e), true); }
+});
+$("b-reset").addEventListener("click", ()=>{
+  D = simulated(); sel = 0;
+  $("data-badge").textContent = "simulated data";
+  $("example-intro").innerHTML = INTRO;
+  status(""); drawAll();
+});
+
+drawAll();
+})();
+</script>
+</body>
+</html>
