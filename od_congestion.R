@@ -23,7 +23,7 @@
 # How to run
 #   1. Edit the CONFIG block below.
 #   2. To try it without an API key, keep simulate = TRUE (synthetic times).
-#   3. For a real run, set simulate = FALSE and your key in the environment:
+#   3. For model run, set simulate = FALSE and your key in the environment:
 #        Sys.setenv(GOOGLE_MAPS_API_KEY = "your-key")   # or in ~/.Renviron
 #   4. source("od_congestion.R")   or   Rscript od_congestion.R
 # =============================================================================
