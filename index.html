@@ -71,14 +71,18 @@ tfoot td{font-weight:650;border-bottom:none}
 .steps li{counter-increment:s;position:relative;padding:0 0 10px 38px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:26px;height:26px;border-radius:50%;background:var(--panel);color:var(--muted);font-size:13px;font-weight:650;display:flex;align-items:center;justify-content:center}
 .k-api{color:var(--teal)} .k-calc{color:var(--coral)}
-.loader{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0}
-.loader label{display:block;background:var(--panel);border-radius:8px;padding:10px 14px;font-size:14px}
-.loader input{display:block;margin-top:6px;font-size:13px;max-width:100%}
 button.btn{font:inherit;font-size:14px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
 button.btn:hover{background:var(--panel)}
-#status{font-size:14px;margin-top:8px}
-#status.err{color:var(--bad)}
 .badge{display:inline-block;font-size:12px;padding:2px 10px;border-radius:999px;background:var(--panel);color:var(--muted);margin-left:6px;vertical-align:middle}
+code.nw{white-space:nowrap}
+pre.code{background:var(--panel);border-radius:8px;padding:14px 16px;overflow:auto;max-height:560px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0 12px;tab-size:2}
+pre.code code{background:none;padding:0;font-size:inherit}
+pre.code .c{color:var(--faint)}
+pre.code:focus-visible{outline:2px solid var(--accent)}
+table.cmp th[scope="row"]{text-align:left;font-weight:600;color:var(--fg);white-space:nowrap}
+table.cmp td{text-align:left}
+table.cmp th{text-align:left}
+.code-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
 ol.refs{padding-left:20px;font-size:14px}
 ol.refs li{margin-bottom:8px}
 ol.refs a,ol.refs code{overflow-wrap:anywhere}
@@ -162,16 +166,914 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-si
   <p>Studies define T<sub>free</sub> differently: one night-time query (Cohen &amp; Gil, 2020), mean speeds over early-morning hours (Elnaggar et al., 2025), the fastest of several daytime samples (Nevárez Rodríguez et al., 2025), or a mid-morning off-peak period. Daytime baselines already contain some traffic and give smaller indices, so values from studies with different baselines are not directly comparable.</p>
 </section>
 
-<section aria-labelledby="s-own">
-  <h2 id="s-own">Use your own results</h2>
-  <p>The companion scripts (<code>od_congestion.py</code> or <code>od_congestion.R</code>) query the Google Routes API and write <code>vertices.csv</code> and <code>pairs.csv</code>. Load both here to see your study area in place of the simulated example. The files are read in your browser and are not uploaded anywhere.</p>
-  <div class="loader">
-    <label>vertices.csv <span class="meta">(id, lon, lat)</span><input type="file" id="f-v" accept=".csv,text/csv"></label>
-    <label>pairs.csv <span class="meta">(origin, destination, t_peak_min, t_free_min, …)</span><input type="file" id="f-p" accept=".csv,text/csv"></label>
+<section aria-labelledby="s-code">
+  <h2 id="s-code">Code</h2>
+  <p>The same method is available as an R script and as a Python script. Both place vertices in a bounding box, query every pair at a peak and a free-flow departure time through the Google Routes API (<code>computeRouteMatrix</code>), and compute the delay, TTI, CI and log index for each pair and each origin. With synthetic travel times switched on, both run without an API key and reproduce the kind of example shown above.</p>
+  <p>Both write the same files: <code>vertices.csv</code>, <code>pairs.csv</code> (one row per pair), <code>cells.csv</code> (one row per origin), four matrices (TTI, delay, peak and free-flow times), <code>run_metadata.json</code> with the query settings, the raw API responses in <code>raw/</code> and an optional map, <code>map_mean_tti.png</code>. Each prints the number of requests and asks before sending them, since Google bills each one, and refuses departure times in the past.</p>
+
+  <h3 id="s-r">R script</h3>
+  <ol class="steps">
+    <li><strong>Install the packages:</strong> <code>install.packages(c("httr2", "jsonlite", "ggplot2"))</code>. ggplot2 is only needed for the map.</li>
+    <li><strong>Edit the <code>config</code> list</strong> at the top: bounding box, number of vertices, the two departure times (<code>"2026-12-17 08:30"</code>, local time, in the future) and the time zone.</li>
+    <li><strong>Try it with synthetic times:</strong> <code>source("od_congestion.R")</code>.</li>
+    <li><strong>Real run:</strong> set <code>simulate = FALSE</code>, store your key with <code>Sys.setenv(GOOGLE_MAPS_API_KEY = "your-key")</code> or in <code>~/.Renviron</code>, and source the script again. The returned <code>result</code> holds the pairs, cells, vertices and metadata as data frames and lists.</li>
+  </ol>
+  <div class="code-bar">
+    <span class="meta">od_congestion.R · 397 lines</span>
+    <span>
+      <button type="button" class="btn" data-copy="r">Copy code</button>
+      <button type="button" class="btn" data-dl="r" data-name="od_congestion.R">Download .R file</button>
+    </span>
   </div>
-  <button type="button" class="btn" id="b-load">Show my results</button>
-  <button type="button" class="btn" id="b-reset">Back to the simulated example</button>
-  <div id="status" role="status" aria-live="polite"></div>
+  <div class="meta copy-status" id="st-r" role="status" aria-live="polite"></div>
+  <pre class="code" tabindex="0" aria-label="od_congestion.R"><code id="code-r"><span class="c"># =============================================================================</span>
+<span class="c"># Two-scenario O-D travel time matrix and congestion indices</span>
+<span class="c"># with the Google Routes API (computeRouteMatrix), in R.</span>
+<span class="c">#</span>
+<span class="c"># For a set of vertices inside a bounding box, every ordered pair (i -&gt; j,</span>
+<span class="c"># i != j) is queried twice: once at a congested (&quot;peak&quot;) departure time and</span>
+<span class="c"># once at a free-flow departure time. For each pair and each origin vertex:</span>
+<span class="c">#</span>
+<span class="c">#   delay      D   = T_peak - T_free                 (minutes)</span>
+<span class="c">#   TTI            = T_peak / T_free                 (Travel Time Index)</span>
+<span class="c">#   CI             = TTI - 1                         (relative delay)</span>
+<span class="c">#   log index      = sqrt(2) * ln(T_peak / T_free)   (log-ratio index)</span>
+<span class="c">#</span>
+<span class="c"># Per origin it reports both the mean of the pair ratios and the ratio of</span>
+<span class="c"># summed times (sum T_peak / sum T_free), since they can differ.</span>
+<span class="c">#</span>
+<span class="c"># API: Routes API v2, computeRouteMatrix (replaces the legacy Distance Matrix API)</span>
+<span class="c">#      https://developers.google.com/maps/documentation/routes/compute_route_matrix</span>
+<span class="c">#</span>
+<span class="c"># Packages: httr2 and jsonlite (required for real runs), ggplot2 (optional map).</span>
+<span class="c">#   install.packages(c(&quot;httr2&quot;, &quot;jsonlite&quot;, &quot;ggplot2&quot;))</span>
+<span class="c">#</span>
+<span class="c"># How to use</span>
+<span class="c">#   1. Edit the CONFIG block below.</span>
+<span class="c">#   2. To try it without an API key, keep simulate = TRUE (synthetic times).</span>
+<span class="c">#   3. For a real run, set simulate = FALSE and your key in the environment:</span>
+<span class="c">#        Sys.setenv(GOOGLE_MAPS_API_KEY = &quot;your-key&quot;)   # or in ~/.Renviron</span>
+<span class="c">#   4. source(&quot;od_congestion.R&quot;)   or   Rscript od_congestion.R</span>
+<span class="c"># =============================================================================</span>
+
+<span class="c"># ----------------------------- CONFIG ----------------------------------------</span>
+config &lt;- list(
+  bbox          = c(west = 6.08, south = 49.58, east = 6.18, north = 49.64),
+  vertex_mode   = &quot;grid&quot;,          <span class="c"># &quot;grid&quot;, &quot;random&quot; or &quot;csv&quot;</span>
+  grid          = c(nx = 4, ny = 2),   <span class="c"># used when vertex_mode = &quot;grid&quot; (8 vertices)</span>
+  n_random      = 8,               <span class="c"># used when vertex_mode = &quot;random&quot;</span>
+  seed          = 42,
+  points_csv    = NULL,            <span class="c"># used when vertex_mode = &quot;csv&quot;: columns id, lon, lat</span>
+
+  peak_local    = &quot;2026-12-17 08:30&quot;,   <span class="c"># local departure times, must be in the future</span>
+  free_local    = &quot;2026-12-17 03:30&quot;,
+  tz            = &quot;Europe/Luxembourg&quot;,
+
+  routing       = &quot;TRAFFIC_AWARE_OPTIMAL&quot;,  <span class="c"># or &quot;TRAFFIC_AWARE&quot;</span>
+  traffic_model = &quot;BEST_GUESS&quot;,              <span class="c"># BEST_GUESS, PESSIMISTIC, OPTIMISTIC (OPTIMAL only)</span>
+  pause_s       = 0.2,             <span class="c"># pause between requests</span>
+
+  out_dir       = &quot;od_output&quot;,
+  simulate      = TRUE,            <span class="c"># TRUE = synthetic times, no API calls</span>
+  dry_run       = FALSE,           <span class="c"># TRUE = write vertices and counts only</span>
+  ask_confirm   = TRUE,            <span class="c"># ask before sending billed requests</span>
+  plot          = TRUE             <span class="c"># save a PNG map (needs ggplot2)</span>
+)
+<span class="c"># -----------------------------------------------------------------------------</span>
+
+ROUTES_URL    &lt;- &quot;https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix&quot;
+FIELD_MASK    &lt;- &quot;originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration&quot;
+LIMIT_OPTIMAL &lt;- 100   <span class="c"># elements per request with TRAFFIC_AWARE_OPTIMAL</span>
+LIMIT_DEFAULT &lt;- 625   <span class="c"># elements per request otherwise</span>
+
+
+<span class="c"># ----------------------------- Vertices --------------------------------------</span>
+grid_vertices &lt;- function(bbox, nx, ny) {
+  cols &lt;- (seq_len(nx) - 0.5) / nx
+  rows &lt;- (seq_len(ny) - 0.5) / ny
+  g &lt;- expand.grid(c = cols, r = rows)            <span class="c"># columns vary fastest: west to east</span>
+  data.frame(
+    id  = seq_len(nrow(g)),
+    lon = round(bbox[[&quot;west&quot;]]  + g$c * (bbox[[&quot;east&quot;]]  - bbox[[&quot;west&quot;]]),  6),
+    lat = round(bbox[[&quot;north&quot;]] - g$r * (bbox[[&quot;north&quot;]] - bbox[[&quot;south&quot;]]), 6)  <span class="c"># north to south</span>
+  )
+}
+
+random_vertices &lt;- function(bbox, n, seed) {
+  set.seed(seed)
+  data.frame(
+    id  = seq_len(n),
+    lon = round(runif(n, bbox[[&quot;west&quot;]],  bbox[[&quot;east&quot;]]),  6),
+    lat = round(runif(n, bbox[[&quot;south&quot;]], bbox[[&quot;north&quot;]]), 6)
+  )
+}
+
+make_vertices &lt;- function(cfg) {
+  switch(cfg$vertex_mode,
+    grid   = grid_vertices(cfg$bbox, cfg$grid[[&quot;nx&quot;]], cfg$grid[[&quot;ny&quot;]]),
+    random = random_vertices(cfg$bbox, cfg$n_random, cfg$seed),
+    csv    = {
+      v &lt;- utils::read.csv(cfg$points_csv)
+      stopifnot(all(c(&quot;id&quot;, &quot;lon&quot;, &quot;lat&quot;) %in% names(v)))
+      v[, c(&quot;id&quot;, &quot;lon&quot;, &quot;lat&quot;)]
+    },
+    stop(&quot;vertex_mode must be &#x27;grid&#x27;, &#x27;random&#x27; or &#x27;csv&#x27;&quot;)
+  )
+}
+
+
+<span class="c"># ----------------------------- Time handling ---------------------------------</span>
+to_utc &lt;- function(local_str, tz) {
+  t &lt;- as.POSIXct(local_str, tz = tz, format = &quot;%Y-%m-%d %H:%M&quot;)
+  if (is.na(t)) stop(&quot;Could not parse time &#x27;&quot;, local_str, &quot;&#x27;; use &#x27;YYYY-MM-DD HH:MM&#x27;&quot;)
+  list(time = t, rfc3339 = format(t, &quot;%Y-%m-%dT%H:%M:%SZ&quot;, tz = &quot;UTC&quot;))
+}
+
+dur_seconds &lt;- function(x) {
+  <span class="c"># Routes API durations look like &quot;754s&quot;</span>
+  if (is.null(x) || length(x) == 0 || is.na(x)) return(NA_real_)
+  as.numeric(sub(&quot;s$&quot;, &quot;&quot;, x))
+}
+
+
+<span class="c"># ----------------------------- Google Routes API -----------------------------</span>
+waypoint &lt;- function(lon, lat) {
+  list(waypoint = list(location = list(latLng = list(latitude = lat, longitude = lon))))
+}
+
+<span class="c"># Split an n_orig x n_dest matrix into blocks of at most `limit` elements.</span>
+make_batches &lt;- function(n_orig, n_dest, limit) {
+  d_size &lt;- min(n_dest, limit)
+  o_size &lt;- max(1, limit %/% d_size)
+  out &lt;- list()
+  for (o0 in seq(1, n_orig, by = o_size)) {
+    for (d0 in seq(1, n_dest, by = d_size)) {
+      out[[length(out) + 1]] &lt;- list(
+        o = o0:min(o0 + o_size - 1, n_orig),
+        d = d0:min(d0 + d_size - 1, n_dest)
+      )
+    }
+  }
+  out
+}
+
+post_matrix &lt;- function(body, api_key) {
+  req &lt;- httr2::request(ROUTES_URL) |&gt;
+    httr2::req_headers(
+      &quot;Content-Type&quot;     = &quot;application/json&quot;,
+      &quot;X-Goog-Api-Key&quot;   = api_key,
+      &quot;X-Goog-FieldMask&quot; = FIELD_MASK
+    ) |&gt;
+    httr2::req_body_json(body, auto_unbox = TRUE, digits = NA) |&gt;
+    httr2::req_retry(max_tries = 5,
+                     is_transient = function(resp) httr2::resp_status(resp) %in% c(429, 500, 502, 503, 504)) |&gt;
+    httr2::req_timeout(120) |&gt;
+    httr2::req_error(body = function(resp) httr2::resp_body_string(resp))
+  resp &lt;- httr2::req_perform(req)
+  list(
+    parsed = httr2::resp_body_json(resp, simplifyVector = FALSE),
+    text   = httr2::resp_body_string(resp)
+  )
+}
+
+query_scenario &lt;- function(v, departure_rfc3339, cfg, api_key, raw_dir, label) {
+  limit   &lt;- if (cfg$routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot;) LIMIT_OPTIMAL else LIMIT_DEFAULT
+  batches &lt;- make_batches(nrow(v), nrow(v), limit)
+  rows    &lt;- list()
+  for (b in seq_along(batches)) {
+    o &lt;- batches[[b]]$o
+    d &lt;- batches[[b]]$d
+    body &lt;- list(
+      origins           = lapply(o, function(i) waypoint(v$lon[i], v$lat[i])),
+      destinations      = lapply(d, function(j) waypoint(v$lon[j], v$lat[j])),
+      travelMode        = &quot;DRIVE&quot;,
+      routingPreference = cfg$routing,
+      departureTime     = departure_rfc3339
+    )
+    if (cfg$routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot;) body$trafficModel &lt;- cfg$traffic_model
+
+    res &lt;- post_matrix(body, api_key)
+    writeLines(res$text, file.path(raw_dir, sprintf(&quot;%s_batch%03d.json&quot;, label, b)))
+
+    for (el in res$parsed) {
+      oi &lt;- if (is.null(el$originIndex)) 0 else el$originIndex          <span class="c"># 0-based in the API</span>
+      di &lt;- if (is.null(el$destinationIndex)) 0 else el$destinationIndex
+      rows[[length(rows) + 1]] &lt;- data.frame(
+        i         = o[oi + 1],
+        j         = d[di + 1],
+        condition = if (is.null(el$condition)) NA_character_ else el$condition,
+        distance_m = if (is.null(el$distanceMeters)) NA_real_ else el$distanceMeters,
+        duration_s = dur_seconds(el$duration),
+        static_s   = dur_seconds(el$staticDuration)
+      )
+    }
+    Sys.sleep(cfg$pause_s)
+  }
+  do.call(rbind, rows)
+}
+
+
+<span class="c"># ----------------------------- Synthetic times (NOT Google output) -----------</span>
+km_between &lt;- function(lon1, lat1, lon2, lat2) {
+  kx &lt;- cos(((lat1 + lat2) / 2) * pi / 180) * 111.32
+  sqrt(((lon1 - lon2) * kx)^2 + ((lat1 - lat2) * 110.57)^2)
+}
+
+simulate_scenario &lt;- function(v, peak) {
+  cx &lt;- mean(v$lon); cy &lt;- mean(v$lat)
+  pairs &lt;- expand.grid(i = seq_len(nrow(v)), j = seq_len(nrow(v)))
+  pairs &lt;- pairs[pairs$i != pairs$j, ]
+  road_km  &lt;- km_between(v$lon[pairs$i], v$lat[pairs$i], v$lon[pairs$j], v$lat[pairs$j]) * 1.35
+  moving_s &lt;- road_km / 40 * 3600
+  mid_d    &lt;- km_between((v$lon[pairs$i] + v$lon[pairs$j]) / 2,
+                         (v$lat[pairs$i] + v$lat[pairs$j]) / 2, cx, cy)
+  f &lt;- if (peak) 1.2 + 0.9 * exp(-mid_d / 1.6) else 1
+  data.frame(
+    i = pairs$i, j = pairs$j,
+    condition  = &quot;ROUTE_EXISTS&quot;,
+    distance_m = round(road_km * 1000),
+    duration_s = round(90 + moving_s * f),
+    static_s   = round(90 + moving_s * 1.1)
+  )
+}
+
+
+<span class="c"># ----------------------------- Indices ---------------------------------------</span>
+compute_indices &lt;- function(v, peak, free) {
+  peak &lt;- peak[peak$i != peak$j, ]
+  free &lt;- free[free$i != free$j, ]
+  m &lt;- merge(peak, free, by = c(&quot;i&quot;, &quot;j&quot;), suffixes = c(&quot;_peak&quot;, &quot;_free&quot;), all = TRUE)
+  m$valid &lt;- !is.na(m$condition_peak) &amp; m$condition_peak == &quot;ROUTE_EXISTS&quot; &amp;
+             !is.na(m$condition_free) &amp; m$condition_free == &quot;ROUTE_EXISTS&quot; &amp;
+             !is.na(m$duration_s_peak) &amp; !is.na(m$duration_s_free) &amp; m$duration_s_free &gt; 0
+
+  pairs &lt;- data.frame(
+    origin       = v$id[m$i],
+    destination  = v$id[m$j],
+    valid        = m$valid,
+    distance_km  = round(m$distance_m_free / 1000, 3),
+    t_peak_min   = round(m$duration_s_peak / 60, 2),
+    t_free_min   = round(m$duration_s_free / 60, 2),
+    t_static_min = round(m$static_s_free / 60, 2)
+  )
+  <span class="c"># indices from the unrounded durations, as in the Python version</span>
+  tp &lt;- m$duration_s_peak / 60
+  tf &lt;- m$duration_s_free / 60
+  pairs$delay_min &lt;- round(tp - tf, 2)
+  pairs$tti       &lt;- round(tp / tf, 4)
+  pairs$ci        &lt;- round(tp / tf - 1, 4)
+  pairs$log_index &lt;- round(sqrt(2) * log(tp / tf), 4)
+  idx_cols &lt;- c(&quot;distance_km&quot;, &quot;t_peak_min&quot;, &quot;t_free_min&quot;, &quot;t_static_min&quot;,
+                &quot;delay_min&quot;, &quot;tti&quot;, &quot;ci&quot;, &quot;log_index&quot;)
+  pairs[!pairs$valid, idx_cols] &lt;- NA
+  pairs &lt;- pairs[order(pairs$origin, pairs$destination), ]
+  rownames(pairs) &lt;- NULL
+
+  cells &lt;- do.call(rbind, lapply(seq_len(nrow(v)), function(k) {
+    r &lt;- pairs[pairs$origin == v$id[k] &amp; pairs$valid, ]
+    if (nrow(r) == 0) {
+      return(data.frame(id = v$id[k], lon = v$lon[k], lat = v$lat[k], n_valid = 0,
+                        mean_tti = NA, tti_from_totals = NA, mean_delay_min = NA,
+                        mean_t_free_min = NA, mean_t_peak_min = NA))
+    }
+    data.frame(
+      id = v$id[k], lon = v$lon[k], lat = v$lat[k], n_valid = nrow(r),
+      mean_tti        = round(mean(r$tti), 4),
+      tti_from_totals = round(sum(r$t_peak_min) / sum(r$t_free_min), 4),
+      mean_delay_min  = round(mean(r$delay_min), 2),
+      mean_t_free_min = round(mean(r$t_free_min), 2),
+      mean_t_peak_min = round(mean(r$t_peak_min), 2)
+    )
+  }))
+  list(pairs = pairs, cells = cells)
+}
+
+pair_matrix &lt;- function(v, pairs, column) {
+  mat &lt;- matrix(NA_real_, nrow(v), nrow(v), dimnames = list(v$id, v$id))
+  for (k in seq_len(nrow(pairs))) {
+    mat[as.character(pairs$origin[k]), as.character(pairs$destination[k])] &lt;- pairs[[column]][k]
+  }
+  mat
+}
+
+
+<span class="c"># ----------------------------- Plot ------------------------------------------</span>
+plot_cells &lt;- function(cells, bbox, path) {
+  if (!requireNamespace(&quot;ggplot2&quot;, quietly = TRUE)) {
+    message(&quot;ggplot2 not installed; skipping the map&quot;)
+    return(invisible(NULL))
+  }
+  box &lt;- data.frame(lon = bbox[c(&quot;west&quot;, &quot;east&quot;, &quot;east&quot;, &quot;west&quot;, &quot;west&quot;)],
+                    lat = bbox[c(&quot;south&quot;, &quot;south&quot;, &quot;north&quot;, &quot;north&quot;, &quot;south&quot;)])
+  p &lt;- ggplot2::ggplot(cells, ggplot2::aes(lon, lat)) +
+    ggplot2::geom_path(data = box, linetype = &quot;dashed&quot;, colour = &quot;grey50&quot;, linewidth = 0.4) +
+    ggplot2::geom_point(ggplot2::aes(fill = mean_tti), shape = 21, size = 10,
+                        colour = &quot;black&quot;, stroke = 0.3) +
+    ggplot2::geom_text(ggplot2::aes(label = id,
+                                    colour = mean_tti &gt; stats::median(mean_tti, na.rm = TRUE)),
+                       size = 3.2, show.legend = FALSE) +
+    ggplot2::scale_colour_manual(values = c(`FALSE` = &quot;black&quot;, `TRUE` = &quot;white&quot;), na.value = &quot;black&quot;) +
+    ggplot2::scale_fill_distiller(palette = &quot;Blues&quot;, direction = 1,
+                                  name = &quot;Mean TTI\n(peak / free flow)&quot;) +
+    ggplot2::coord_fixed(ratio = 1 / cos(mean(bbox[c(&quot;south&quot;, &quot;north&quot;)]) * pi / 180)) +
+    ggplot2::labs(x = &quot;Longitude&quot;, y = &quot;Latitude&quot;,
+                  title = &quot;Mean travel time index by origin vertex&quot;) +
+    ggplot2::theme_minimal(base_size = 11)
+  ggplot2::ggsave(path, p, width = 6, height = 5, dpi = 200, bg = &quot;white&quot;)
+}
+
+
+<span class="c"># ----------------------------- Main ------------------------------------------</span>
+run_od_congestion &lt;- function(cfg) {
+  b &lt;- cfg$bbox
+  if (!(b[[&quot;west&quot;]] &lt; b[[&quot;east&quot;]] &amp;&amp; b[[&quot;south&quot;]] &lt; b[[&quot;north&quot;]]))
+    stop(&quot;bbox must satisfy west &lt; east and south &lt; north&quot;)
+
+  v &lt;- make_vertices(cfg)
+  n &lt;- nrow(v)
+  if (n &lt; 2) stop(&quot;need at least two vertices&quot;)
+
+  limit      &lt;- if (cfg$routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot;) LIMIT_OPTIMAL else LIMIT_DEFAULT
+  n_requests &lt;- 2 * length(make_batches(n, n, limit))
+  peak &lt;- to_utc(cfg$peak_local, cfg$tz)
+  free &lt;- to_utc(cfg$free_local, cfg$tz)
+
+  if (!cfg$simulate &amp;&amp; !cfg$dry_run) {
+    now &lt;- Sys.time()
+    if (peak$time &lt;= now || free$time &lt;= now)
+      stop(&quot;The Routes API needs future departure times for traffic-aware driving: got peak &quot;,
+           peak$rfc3339, &quot; and free &quot;, free$rfc3339)
+  }
+
+  cat(sprintf(&quot;Vertices: %d | pairs per scenario: %d | elements requested (2 scenarios, incl. diagonal): %d | requests: %d\n&quot;,
+              n, n * (n - 1), 2 * n * n, n_requests))
+  cat(sprintf(&quot;Peak: %s %s (%s)   Free flow: %s %s (%s)\n&quot;,
+              cfg$peak_local, cfg$tz, peak$rfc3339, cfg$free_local, cfg$tz, free$rfc3339))
+  cat(paste0(&quot;Routing: &quot;, cfg$routing,
+             if (cfg$routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot;) paste0(&quot;, traffic model &quot;, cfg$traffic_model) else &quot;&quot;),
+      &quot;\n&quot;)
+
+  out &lt;- cfg$out_dir
+  raw &lt;- file.path(out, &quot;raw&quot;)
+  dir.create(raw, recursive = TRUE, showWarnings = FALSE)
+  utils::write.csv(v, file.path(out, &quot;vertices.csv&quot;), row.names = FALSE)
+
+  if (cfg$dry_run) {
+    cat(&quot;Dry run: wrote&quot;, file.path(out, &quot;vertices.csv&quot;), &quot;- no requests sent.\n&quot;)
+    return(invisible(list(vertices = v)))
+  }
+
+  queried_at &lt;- NA
+  if (cfg$simulate) {
+    cat(&quot;SIMULATE: synthetic travel times, not Google output.\n&quot;)
+    res_peak &lt;- simulate_scenario(v, peak = TRUE)
+    res_free &lt;- simulate_scenario(v, peak = FALSE)
+  } else {
+    for (p in c(&quot;httr2&quot;, &quot;jsonlite&quot;))
+      if (!requireNamespace(p, quietly = TRUE)) stop(&quot;Install the &#x27;&quot;, p, &quot;&#x27; package first&quot;)
+    api_key &lt;- Sys.getenv(&quot;GOOGLE_MAPS_API_KEY&quot;)
+    if (!nzchar(api_key)) stop(&quot;Set GOOGLE_MAPS_API_KEY (or use simulate = TRUE)&quot;)
+    if (cfg$ask_confirm &amp;&amp; interactive()) {
+      ans &lt;- readline(&quot;Send these billed requests? [y/N] &quot;)
+      if (tolower(trimws(ans)) != &quot;y&quot;) { cat(&quot;Cancelled.\n&quot;); return(invisible(NULL)) }
+    } else if (cfg$ask_confirm &amp;&amp; !interactive()) {
+      stop(&quot;Non-interactive session: set ask_confirm = FALSE to send billed requests&quot;)
+    }
+    queried_at &lt;- format(Sys.time(), &quot;%Y-%m-%dT%H:%M:%SZ&quot;, tz = &quot;UTC&quot;)
+    cat(&quot;Querying peak scenario ...\n&quot;)
+    res_peak &lt;- query_scenario(v, peak$rfc3339, cfg, api_key, raw, &quot;peak&quot;)
+    cat(&quot;Querying free-flow scenario ...\n&quot;)
+    res_free &lt;- query_scenario(v, free$rfc3339, cfg, api_key, raw, &quot;free&quot;)
+  }
+
+  r &lt;- compute_indices(v, res_peak, res_free)
+  utils::write.csv(r$pairs, file.path(out, &quot;pairs.csv&quot;), row.names = FALSE, na = &quot;&quot;)
+  utils::write.csv(r$cells, file.path(out, &quot;cells.csv&quot;), row.names = FALSE, na = &quot;&quot;)
+  for (col in c(&quot;tti&quot;, &quot;delay_min&quot;, &quot;t_peak_min&quot;, &quot;t_free_min&quot;)) {
+    utils::write.csv(pair_matrix(v, r$pairs, col),
+                     file.path(out, paste0(&quot;matrix_&quot;, col, &quot;.csv&quot;)), na = &quot;&quot;)
+  }
+
+  meta &lt;- list(
+    api = if (cfg$simulate) &quot;simulated&quot; else &quot;Google Routes API v2 computeRouteMatrix&quot;,
+    queried_at_utc = queried_at,
+    bbox_west_south_east_north = unname(as.list(cfg$bbox)),
+    n_vertices = n,
+    peak_local = cfg$peak_local, free_local = cfg$free_local, timezone = cfg$tz,
+    peak_utc = peak$rfc3339, free_utc = free$rfc3339,
+    routing_preference = cfg$routing,
+    traffic_model = if (cfg$routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot;) cfg$traffic_model else NA,
+    travel_mode = &quot;DRIVE&quot;,
+    valid_pairs = sum(r$pairs$valid), invalid_pairs = sum(!r$pairs$valid)
+  )
+  if (requireNamespace(&quot;jsonlite&quot;, quietly = TRUE)) {
+    writeLines(jsonlite::toJSON(meta, auto_unbox = TRUE, pretty = TRUE, na = &quot;null&quot;),
+               file.path(out, &quot;run_metadata.json&quot;))
+  } else {
+    dput(meta, file.path(out, &quot;run_metadata.txt&quot;))
+  }
+  if (cfg$plot) plot_cells(r$cells, cfg$bbox, file.path(out, &quot;map_mean_tti.png&quot;))
+
+  cat(sprintf(&quot;\nValid pairs: %d / %d\n&quot;, sum(r$pairs$valid), n * (n - 1)))
+  print(r$cells[, c(&quot;id&quot;, &quot;n_valid&quot;, &quot;mean_tti&quot;, &quot;tti_from_totals&quot;, &quot;mean_delay_min&quot;)],
+        row.names = FALSE)
+  cat(&quot;\nOutputs written to&quot;, normalizePath(out), &quot;\n&quot;)
+  invisible(c(r, list(vertices = v, metadata = meta)))
+}
+
+<span class="c"># Run when sourced or called with Rscript</span>
+result &lt;- run_od_congestion(config)</code></pre>
+
+  <h3 id="s-py">Python script</h3>
+  <ol class="steps">
+    <li><strong>Requirements:</strong> Python 3.9 or later; the script uses only the standard library. For the map, <code>pip install matplotlib</code>. On Windows, also <code>pip install tzdata</code>, because Windows has no built-in time zone database for <code>zoneinfo</code>.</li>
+    <li><strong>Try it with synthetic times:</strong><br><code>python od_congestion.py --bbox 6.08 49.58 6.18 49.64 --grid 4 2 --simulate --plot</code></li>
+    <li><strong>Set your key</strong> in the terminal: <code>export GOOGLE_MAPS_API_KEY="your-key"</code> on macOS and Linux, or <code>$env:GOOGLE_MAPS_API_KEY="your-key"</code> in Windows PowerShell.</li>
+    <li><strong>Real run:</strong><br><code>python od_congestion.py --bbox 6.08 49.58 6.18 49.64 --grid 4 2 --peak 2026-12-17T08:30 --free 2026-12-17T03:30 --tz Europe/Luxembourg --plot</code></li>
+    <li><strong>Other options:</strong> <code class="nw">--random N --seed S</code> or <code class="nw">--points file.csv</code> (columns <code class="nw">id,lon,lat</code>) instead of a grid; <code class="nw">--routing</code>, <code class="nw">--traffic-model</code>, <code class="nw">--out</code>; <code class="nw">--dry-run</code> to write only the vertices and print the request count; <code class="nw">--yes</code> to skip the confirmation, for scheduled runs. <code class="nw">python od_congestion.py --help</code> lists them all.</li>
+  </ol>
+  <div class="code-bar">
+    <span class="meta">od_congestion.py · 448 lines</span>
+    <span>
+      <button type="button" class="btn" data-copy="py">Copy code</button>
+      <button type="button" class="btn" data-dl="py" data-name="od_congestion.py">Download .py file</button>
+    </span>
+  </div>
+  <div class="meta copy-status" id="st-py" role="status" aria-live="polite"></div>
+  <pre class="code" tabindex="0" aria-label="od_congestion.py"><code id="code-py"><span class="c">#!/usr/bin/env python3</span>
+<span class="c">&quot;&quot;&quot;</span>
+<span class="c">Two-scenario O-D travel time matrix and congestion indices with the Google Routes API.</span>
+<span class="c"></span>
+<span class="c">For a set of vertices inside a bounding box, the script queries every ordered</span>
+<span class="c">pair (i -&gt; j, i != j) twice: once at a congested (&quot;peak&quot;) departure time and</span>
+<span class="c">once at a free-flow departure time. It then computes, for each pair and for</span>
+<span class="c">each origin vertex:</span>
+<span class="c"></span>
+<span class="c">    delay  D   = T_peak - T_free                 (minutes)</span>
+<span class="c">    TTI        = T_peak / T_free                 (Travel Time Index)</span>
+<span class="c">    CI         = TTI - 1                         (relative delay)</span>
+<span class="c">    log index  = sqrt(2) * ln(T_peak / T_free)   (log-ratio index)</span>
+<span class="c"></span>
+<span class="c">Per origin it reports both the mean of the pair ratios and the ratio of</span>
+<span class="c">summed times (sum T_peak / sum T_free), since they can differ.</span>
+<span class="c"></span>
+<span class="c">API: Routes API, computeRouteMatrix (replaces the legacy Distance Matrix API).</span>
+<span class="c">     https://developers.google.com/maps/documentation/routes/compute_route_matrix</span>
+<span class="c"></span>
+<span class="c">Usage examples</span>
+<span class="c">--------------</span>
+<span class="c"># Try it without an API key (synthetic travel times, same outputs):</span>
+<span class="c">python od_congestion.py --bbox 6.08 49.58 6.18 49.64 --grid 4 2 --simulate</span>
+<span class="c"></span>
+<span class="c"># Real run: 8 vertices on a 4 x 2 grid, Luxembourg time, next Thursday</span>
+<span class="c">export GOOGLE_MAPS_API_KEY=&quot;your-key&quot;</span>
+<span class="c">python od_congestion.py --bbox 6.08 49.58 6.18 49.64 --grid 4 2 \</span>
+<span class="c">    --peak 2026-12-17T08:30 --free 2026-12-17T03:30 --tz Europe/Luxembourg</span>
+<span class="c"></span>
+<span class="c"># Random vertices instead of a grid, or your own points from a CSV (id,lon,lat):</span>
+<span class="c">python od_congestion.py --bbox 6.08 49.58 6.18 49.64 --random 8 --seed 1 ...</span>
+<span class="c">python od_congestion.py --points my_points.csv ...</span>
+<span class="c"></span>
+<span class="c">Only the Python standard library is required. matplotlib is optional (--plot).</span>
+<span class="c">&quot;&quot;&quot;</span>
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import os
+import random
+import sys
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROUTES_URL = &quot;https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix&quot;
+FIELD_MASK = &quot;originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration&quot;
+<span class="c"># Element limits per request (origins x destinations), from the Routes API docs.</span>
+LIMIT_OPTIMAL = 100   <span class="c"># routingPreference = TRAFFIC_AWARE_OPTIMAL</span>
+LIMIT_DEFAULT = 625   <span class="c"># any other routing preference</span>
+
+
+<span class="c"># --------------------------------------------------------------------------</span>
+<span class="c"># Vertices</span>
+<span class="c"># --------------------------------------------------------------------------</span>
+@dataclass
+class Vertex:
+    vid: int
+    lon: float
+    lat: float
+
+
+def grid_vertices(west, south, east, north, nx, ny):
+<span class="c">    &quot;&quot;&quot;Centroids of an nx x ny grid of equal cells covering the bounding box.&quot;&quot;&quot;</span>
+    out, k = [], 1
+    for r in range(ny):            <span class="c"># rows from north to south</span>
+        for c in range(nx):        <span class="c"># columns from west to east</span>
+            lon = west + (c + 0.5) * (east - west) / nx
+            lat = north - (r + 0.5) * (north - south) / ny
+            out.append(Vertex(k, round(lon, 6), round(lat, 6)))
+            k += 1
+    return out
+
+
+def random_vertices(west, south, east, north, n, seed):
+    rng = random.Random(seed)
+    return [Vertex(k + 1, round(rng.uniform(west, east), 6), round(rng.uniform(south, north), 6))
+            for k in range(n)]
+
+
+def csv_vertices(path):
+    out = []
+    with open(path, newline=&quot;&quot;, encoding=&quot;utf-8&quot;) as f:
+        for row in csv.DictReader(f):
+            out.append(Vertex(int(row[&quot;id&quot;]), float(row[&quot;lon&quot;]), float(row[&quot;lat&quot;])))
+    return out
+
+
+<span class="c"># --------------------------------------------------------------------------</span>
+<span class="c"># Time handling</span>
+<span class="c"># --------------------------------------------------------------------------</span>
+def to_rfc3339_utc(local_str, tz_name):
+<span class="c">    &quot;&quot;&quot;&#x27;2026-12-17T08:30&#x27; in tz_name -&gt; &#x27;2026-12-17T07:30:00Z&#x27;.&quot;&quot;&quot;</span>
+    local = datetime.fromisoformat(local_str)
+    if local.tzinfo is None:
+        local = local.replace(tzinfo=ZoneInfo(tz_name))
+    utc = local.astimezone(timezone.utc)
+    return utc, utc.strftime(&quot;%Y-%m-%dT%H:%M:%SZ&quot;)
+
+
+def seconds(duration_str):
+<span class="c">    &quot;&quot;&quot;Routes API durations look like &#x27;754s&#x27;.&quot;&quot;&quot;</span>
+    return float(duration_str.rstrip(&quot;s&quot;)) if duration_str else math.nan
+
+
+<span class="c"># --------------------------------------------------------------------------</span>
+<span class="c"># Google Routes API</span>
+<span class="c"># --------------------------------------------------------------------------</span>
+def waypoint(v: Vertex):
+    return {&quot;waypoint&quot;: {&quot;location&quot;: {&quot;latLng&quot;: {&quot;latitude&quot;: v.lat, &quot;longitude&quot;: v.lon}}}}
+
+
+def post_matrix(body, api_key, max_retries=5):
+    data = json.dumps(body).encode(&quot;utf-8&quot;)
+    req = urllib.request.Request(
+        ROUTES_URL, data=data, method=&quot;POST&quot;,
+        headers={&quot;Content-Type&quot;: &quot;application/json&quot;,
+                 &quot;X-Goog-Api-Key&quot;: api_key,
+                 &quot;X-Goog-FieldMask&quot;: FIELD_MASK})
+    for attempt in range(max_retries):
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                return json.loads(resp.read().decode(&quot;utf-8&quot;))
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode(&quot;utf-8&quot;, &quot;replace&quot;)
+            if e.code in (429, 500, 502, 503, 504) and attempt &lt; max_retries - 1:
+                wait = 2 ** attempt
+                print(f&quot;  HTTP {e.code}, retrying in {wait}s&quot;, file=sys.stderr)
+                time.sleep(wait)
+                continue
+            raise SystemExit(f&quot;Routes API error {e.code}: {msg}&quot;)
+        except urllib.error.URLError as e:
+            if attempt &lt; max_retries - 1:
+                time.sleep(2 ** attempt)
+                continue
+            raise SystemExit(f&quot;Network error: {e}&quot;)
+
+
+def batches(n_orig, n_dest, limit):
+<span class="c">    &quot;&quot;&quot;Split an n_orig x n_dest matrix into blocks of at most `limit` elements.&quot;&quot;&quot;</span>
+    d_size = min(n_dest, limit)
+    o_size = max(1, limit // d_size)
+    for o0 in range(0, n_orig, o_size):
+        for d0 in range(0, n_dest, d_size):
+            yield range(o0, min(o0 + o_size, n_orig)), range(d0, min(d0 + d_size, n_dest))
+
+
+def query_scenario(vertices, departure_utc, args, api_key, raw_dir, label):
+<span class="c">    &quot;&quot;&quot;Return {(i, j): element} for one departure time.&quot;&quot;&quot;</span>
+    limit = LIMIT_OPTIMAL if args.routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot; else LIMIT_DEFAULT
+    result, b = {}, 0
+    for o_rng, d_rng in batches(len(vertices), len(vertices), limit):
+        body = {
+            &quot;origins&quot;: [waypoint(vertices[i]) for i in o_rng],
+            &quot;destinations&quot;: [waypoint(vertices[j]) for j in d_rng],
+            &quot;travelMode&quot;: &quot;DRIVE&quot;,
+            &quot;routingPreference&quot;: args.routing,
+            &quot;departureTime&quot;: departure_utc,
+        }
+        if args.routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot;:
+            body[&quot;trafficModel&quot;] = args.traffic_model
+        elements = post_matrix(body, api_key)
+        (raw_dir / f&quot;{label}_batch{b:03d}.json&quot;).write_text(json.dumps(elements, indent=1))
+        for el in elements:
+            i = o_rng[el.get(&quot;originIndex&quot;, 0)]
+            j = d_rng[el.get(&quot;destinationIndex&quot;, 0)]
+            result[(i, j)] = el
+        b += 1
+        time.sleep(args.pause)
+    return result
+
+
+<span class="c"># --------------------------------------------------------------------------</span>
+<span class="c"># Synthetic times for testing without a key (NOT Google output)</span>
+<span class="c"># --------------------------------------------------------------------------</span>
+def km_between(a: Vertex, b: Vertex):
+    kx = math.cos(math.radians((a.lat + b.lat) / 2)) * 111.32
+    return math.hypot((a.lon - b.lon) * kx, (a.lat - b.lat) * 110.57)
+
+
+def simulate_scenario(vertices, peak: bool):
+    cx = sum(v.lon for v in vertices) / len(vertices)
+    cy = sum(v.lat for v in vertices) / len(vertices)
+    centre = Vertex(0, cx, cy)
+    out = {}
+    for i, a in enumerate(vertices):
+        for j, b in enumerate(vertices):
+            if i == j:
+                continue
+            road_km = km_between(a, b) * 1.35
+            moving_s = road_km / 40 * 3600
+            mid = Vertex(0, (a.lon + b.lon) / 2, (a.lat + b.lat) / 2)
+            f = 1.2 + 0.9 * math.exp(-km_between(mid, centre) / 1.6) if peak else 1.0
+            out[(i, j)] = {&quot;condition&quot;: &quot;ROUTE_EXISTS&quot;,
+                           &quot;distanceMeters&quot;: round(road_km * 1000),
+                           &quot;duration&quot;: f&quot;{90 + moving_s * f:.0f}s&quot;,
+                           &quot;staticDuration&quot;: f&quot;{90 + moving_s * 1.1:.0f}s&quot;}
+    return out
+
+
+<span class="c"># --------------------------------------------------------------------------</span>
+<span class="c"># Indices</span>
+<span class="c"># --------------------------------------------------------------------------</span>
+def ok(el):
+    return el is not None and el.get(&quot;condition&quot;) == &quot;ROUTE_EXISTS&quot; and &quot;duration&quot; in el
+
+
+def compute(vertices, peak, free):
+    n = len(vertices)
+    pairs = []
+    for i in range(n):
+        for j in range(n):
+            if i == j:
+                continue
+            ep, ef = peak.get((i, j)), free.get((i, j))
+            row = {&quot;origin&quot;: vertices[i].vid, &quot;destination&quot;: vertices[j].vid,
+                   &quot;valid&quot;: ok(ep) and ok(ef)}
+            if row[&quot;valid&quot;]:
+                tp = seconds(ep[&quot;duration&quot;]) / 60
+                tf = seconds(ef[&quot;duration&quot;]) / 60
+                tti = tp / tf if tf &gt; 0 else math.nan
+                row.update({
+                    &quot;distance_km&quot;: round(ef.get(&quot;distanceMeters&quot;, 0) / 1000, 3),
+                    &quot;t_peak_min&quot;: round(tp, 2),
+                    &quot;t_free_min&quot;: round(tf, 2),
+                    &quot;t_static_min&quot;: round(seconds(ef.get(&quot;staticDuration&quot;)) / 60, 2),
+                    &quot;delay_min&quot;: round(tp - tf, 2),
+                    &quot;tti&quot;: round(tti, 4),
+                    &quot;ci&quot;: round(tti - 1, 4),
+                    &quot;log_index&quot;: round(math.sqrt(2) * math.log(tti), 4),
+                })
+            pairs.append(row)
+
+    cells = []
+    for v in vertices:
+        rows = [p for p in pairs if p[&quot;origin&quot;] == v.vid and p[&quot;valid&quot;]]
+        if not rows:
+            cells.append({&quot;id&quot;: v.vid, &quot;lon&quot;: v.lon, &quot;lat&quot;: v.lat, &quot;n_valid&quot;: 0})
+            continue
+        sp = sum(r[&quot;t_peak_min&quot;] for r in rows)
+        sf = sum(r[&quot;t_free_min&quot;] for r in rows)
+        cells.append({
+            &quot;id&quot;: v.vid, &quot;lon&quot;: v.lon, &quot;lat&quot;: v.lat, &quot;n_valid&quot;: len(rows),
+            &quot;mean_tti&quot;: round(sum(r[&quot;tti&quot;] for r in rows) / len(rows), 4),
+            &quot;tti_from_totals&quot;: round(sp / sf, 4),
+            &quot;mean_delay_min&quot;: round(sum(r[&quot;delay_min&quot;] for r in rows) / len(rows), 2),
+            &quot;mean_t_free_min&quot;: round(sf / len(rows), 2),
+            &quot;mean_t_peak_min&quot;: round(sp / len(rows), 2),
+        })
+    return pairs, cells
+
+
+<span class="c"># --------------------------------------------------------------------------</span>
+<span class="c"># Output</span>
+<span class="c"># --------------------------------------------------------------------------</span>
+def write_csv(path, rows):
+    keys = []
+    for r in rows:
+        for k in r:
+            if k not in keys:
+                keys.append(k)
+    with open(path, &quot;w&quot;, newline=&quot;&quot;, encoding=&quot;utf-8&quot;) as f:
+        w = csv.DictWriter(f, fieldnames=keys)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def write_matrix(path, vertices, pairs, key):
+    lookup = {(p[&quot;origin&quot;], p[&quot;destination&quot;]): p.get(key, &quot;&quot;) for p in pairs}
+    with open(path, &quot;w&quot;, newline=&quot;&quot;, encoding=&quot;utf-8&quot;) as f:
+        w = csv.writer(f)
+        w.writerow([&quot;origin\\destination&quot;] + [v.vid for v in vertices])
+        for a in vertices:
+            w.writerow([a.vid] + [&quot;&quot; if a.vid == b.vid else lookup.get((a.vid, b.vid), &quot;&quot;)
+                                  for b in vertices])
+
+
+def plot(out_dir, vertices, cells, bbox):
+    try:
+        import matplotlib
+        matplotlib.use(&quot;Agg&quot;)
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print(&quot;matplotlib not installed; skipping --plot&quot;, file=sys.stderr)
+        return
+    west, south, east, north = bbox
+    fig, ax = plt.subplots(figsize=(6, 5))
+    ax.plot([west, east, east, west, west], [south, south, north, north, south],
+            ls=&quot;--&quot;, lw=0.8, color=&quot;grey&quot;)
+    vals = [c.get(&quot;mean_tti&quot;, float(&quot;nan&quot;)) for c in cells]
+    sc = ax.scatter([c[&quot;lon&quot;] for c in cells], [c[&quot;lat&quot;] for c in cells],
+                    c=vals, cmap=&quot;Blues&quot;, s=260, edgecolors=&quot;black&quot;, linewidths=0.5)
+    for c in cells:
+        ax.annotate(str(c[&quot;id&quot;]), (c[&quot;lon&quot;], c[&quot;lat&quot;]), ha=&quot;center&quot;, va=&quot;center&quot;, fontsize=9)
+    fig.colorbar(sc, ax=ax, label=&quot;Mean TTI (peak / free flow)&quot;)
+    ax.set_xlabel(&quot;Longitude&quot;)
+    ax.set_ylabel(&quot;Latitude&quot;)
+    ax.set_aspect(1 / math.cos(math.radians((south + north) / 2)))
+    ax.set_title(&quot;Mean travel time index by origin vertex&quot;)
+    fig.tight_layout()
+    fig.savefig(out_dir / &quot;map_mean_tti.png&quot;, dpi=200)
+    plt.close(fig)
+
+
+<span class="c"># --------------------------------------------------------------------------</span>
+<span class="c"># Main</span>
+<span class="c"># --------------------------------------------------------------------------</span>
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument(&quot;--bbox&quot;, nargs=4, type=float, metavar=(&quot;WEST&quot;, &quot;SOUTH&quot;, &quot;EAST&quot;, &quot;NORTH&quot;))
+    g = p.add_mutually_exclusive_group()
+    g.add_argument(&quot;--grid&quot;, nargs=2, type=int, metavar=(&quot;NX&quot;, &quot;NY&quot;), help=&quot;grid of NX x NY cell centroids&quot;)
+    g.add_argument(&quot;--random&quot;, type=int, metavar=&quot;N&quot;, help=&quot;N random points in the bbox&quot;)
+    g.add_argument(&quot;--points&quot;, help=&quot;CSV with columns id,lon,lat&quot;)
+    p.add_argument(&quot;--seed&quot;, type=int, default=42)
+    p.add_argument(&quot;--peak&quot;, default=&quot;2026-12-17T08:30&quot;, help=&quot;local peak departure, ISO format&quot;)
+    p.add_argument(&quot;--free&quot;, default=&quot;2026-12-17T03:30&quot;, help=&quot;local free-flow departure, ISO format&quot;)
+    p.add_argument(&quot;--tz&quot;, default=&quot;Europe/Luxembourg&quot;, help=&quot;IANA time zone of --peak/--free&quot;)
+    p.add_argument(&quot;--routing&quot;, default=&quot;TRAFFIC_AWARE_OPTIMAL&quot;,
+                   choices=[&quot;TRAFFIC_AWARE_OPTIMAL&quot;, &quot;TRAFFIC_AWARE&quot;])
+    p.add_argument(&quot;--traffic-model&quot;, default=&quot;BEST_GUESS&quot;,
+                   choices=[&quot;BEST_GUESS&quot;, &quot;PESSIMISTIC&quot;, &quot;OPTIMISTIC&quot;])
+    p.add_argument(&quot;--pause&quot;, type=float, default=0.2, help=&quot;seconds between requests&quot;)
+    p.add_argument(&quot;--out&quot;, default=&quot;od_output&quot;, help=&quot;output folder&quot;)
+    p.add_argument(&quot;--simulate&quot;, action=&quot;store_true&quot;, help=&quot;synthetic times, no API calls&quot;)
+    p.add_argument(&quot;--dry-run&quot;, action=&quot;store_true&quot;, help=&quot;list vertices and request counts only&quot;)
+    p.add_argument(&quot;--yes&quot;, action=&quot;store_true&quot;, help=&quot;skip the confirmation prompt&quot;)
+    p.add_argument(&quot;--plot&quot;, action=&quot;store_true&quot;, help=&quot;save a PNG map (needs matplotlib)&quot;)
+    args = p.parse_args()
+
+    <span class="c"># Vertices</span>
+    if args.points:
+        vertices = csv_vertices(args.points)
+        bbox = args.bbox or (min(v.lon for v in vertices), min(v.lat for v in vertices),
+                             max(v.lon for v in vertices), max(v.lat for v in vertices))
+    else:
+        if not args.bbox:
+            p.error(&quot;--bbox is required unless --points is given&quot;)
+        bbox = args.bbox
+        west, south, east, north = bbox
+        if not (west &lt; east and south &lt; north):
+            p.error(&quot;bbox must be WEST SOUTH EAST NORTH with west &lt; east and south &lt; north&quot;)
+        if args.random:
+            vertices = random_vertices(*bbox, args.random, args.seed)
+        else:
+            nx, ny = args.grid or (4, 2)
+            vertices = grid_vertices(*bbox, nx, ny)
+
+    n = len(vertices)
+    if n &lt; 2:
+        p.error(&quot;need at least two vertices&quot;)
+    pairs_per_scenario = n * (n - 1)
+    elements_requested = 2 * n * n   <span class="c"># full n x n blocks, diagonal included</span>
+    limit = LIMIT_OPTIMAL if args.routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot; else LIMIT_DEFAULT
+    n_requests = 2 * sum(1 for _ in batches(n, n, limit))
+
+    <span class="c"># Departure times</span>
+    peak_dt, peak_utc = to_rfc3339_utc(args.peak, args.tz)
+    free_dt, free_utc = to_rfc3339_utc(args.free, args.tz)
+    now = datetime.now(timezone.utc)
+    if not args.simulate and (peak_dt &lt;= now or free_dt &lt;= now):
+        p.error(&quot;Routes API needs future departure times for traffic-aware driving; &quot;
+                f&quot;got peak {peak_utc}, free {free_utc}, now {now:%Y-%m-%dT%H:%M:%SZ}&quot;)
+
+    print(f&quot;Vertices: {n}  |  pairs per scenario: {pairs_per_scenario}  |  &quot;
+          f&quot;elements requested (2 scenarios, incl. diagonal): {elements_requested}  |  requests: {n_requests}&quot;)
+    print(f&quot;Peak: {args.peak} {args.tz} ({peak_utc})   Free flow: {args.free} {args.tz} ({free_utc})&quot;)
+    print(f&quot;Routing: {args.routing}&quot; + (f&quot;, traffic model {args.traffic_model}&quot;
+                                        if args.routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot; else &quot;&quot;))
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    raw = out / &quot;raw&quot;
+    raw.mkdir(exist_ok=True)
+    write_csv(out / &quot;vertices.csv&quot;, [{&quot;id&quot;: v.vid, &quot;lon&quot;: v.lon, &quot;lat&quot;: v.lat} for v in vertices])
+
+    if args.dry_run:
+        print(f&quot;Dry run: wrote {out/&#x27;vertices.csv&#x27;}; no requests sent.&quot;)
+        return
+
+    <span class="c"># Query</span>
+    if args.simulate:
+        print(&quot;SIMULATE: synthetic travel times, not Google output.&quot;)
+        peak = simulate_scenario(vertices, peak=True)
+        free = simulate_scenario(vertices, peak=False)
+    else:
+        api_key = os.environ.get(&quot;GOOGLE_MAPS_API_KEY&quot;)
+        if not api_key:
+            p.error(&quot;set the GOOGLE_MAPS_API_KEY environment variable (or use --simulate)&quot;)
+        if not args.yes:
+            if input(&quot;Send these billed requests? [y/N] &quot;).strip().lower() != &quot;y&quot;:
+                print(&quot;Cancelled.&quot;)
+                return
+        queried_at = datetime.now(timezone.utc).strftime(&quot;%Y-%m-%dT%H:%M:%SZ&quot;)
+        print(&quot;Querying peak scenario ...&quot;)
+        peak = query_scenario(vertices, peak_utc, args, api_key, raw, &quot;peak&quot;)
+        print(&quot;Querying free-flow scenario ...&quot;)
+        free = query_scenario(vertices, free_utc, args, api_key, raw, &quot;free&quot;)
+
+    <span class="c"># Indices and outputs</span>
+    pairs, cells = compute(vertices, peak, free)
+    write_csv(out / &quot;pairs.csv&quot;, pairs)
+    write_csv(out / &quot;cells.csv&quot;, cells)
+    write_matrix(out / &quot;matrix_tti.csv&quot;, vertices, pairs, &quot;tti&quot;)
+    write_matrix(out / &quot;matrix_delay_min.csv&quot;, vertices, pairs, &quot;delay_min&quot;)
+    write_matrix(out / &quot;matrix_t_peak_min.csv&quot;, vertices, pairs, &quot;t_peak_min&quot;)
+    write_matrix(out / &quot;matrix_t_free_min.csv&quot;, vertices, pairs, &quot;t_free_min&quot;)
+
+    meta = {
+        &quot;api&quot;: &quot;simulated&quot; if args.simulate else &quot;Google Routes API v2 computeRouteMatrix&quot;,
+        &quot;queried_at_utc&quot;: None if args.simulate else queried_at,
+        &quot;bbox_west_south_east_north&quot;: list(bbox),
+        &quot;n_vertices&quot;: n,
+        &quot;peak_local&quot;: args.peak, &quot;free_local&quot;: args.free, &quot;timezone&quot;: args.tz,
+        &quot;peak_utc&quot;: peak_utc, &quot;free_utc&quot;: free_utc,
+        &quot;routing_preference&quot;: args.routing,
+        &quot;traffic_model&quot;: args.traffic_model if args.routing == &quot;TRAFFIC_AWARE_OPTIMAL&quot; else None,
+        &quot;travel_mode&quot;: &quot;DRIVE&quot;,
+        &quot;valid_pairs&quot;: sum(p_[&quot;valid&quot;] for p_ in pairs),
+        &quot;invalid_pairs&quot;: sum(not p_[&quot;valid&quot;] for p_ in pairs),
+    }
+    (out / &quot;run_metadata.json&quot;).write_text(json.dumps(meta, indent=2))
+    if args.plot:
+        plot(out, vertices, cells, bbox)
+
+    <span class="c"># Console summary</span>
+    print(f&quot;\nValid pairs: {meta[&#x27;valid_pairs&#x27;]} / {pairs_per_scenario}&quot;)
+    print(f&quot;{&#x27;vertex&#x27;:&gt;6} {&#x27;n&#x27;:&gt;3} {&#x27;mean TTI&#x27;:&gt;9} {&#x27;TTI totals&#x27;:&gt;11} {&#x27;mean delay&#x27;:&gt;11}&quot;)
+    for c in cells:
+        if c[&quot;n_valid&quot;]:
+            print(f&quot;{c[&#x27;id&#x27;]:&gt;6} {c[&#x27;n_valid&#x27;]:&gt;3} {c[&#x27;mean_tti&#x27;]:&gt;9.3f} &quot;
+                  f&quot;{c[&#x27;tti_from_totals&#x27;]:&gt;11.3f} {c[&#x27;mean_delay_min&#x27;]:&gt;9.2f} min&quot;)
+        else:
+            print(f&quot;{c[&#x27;id&#x27;]:&gt;6}   0  (no valid routes)&quot;)
+    print(f&quot;\nOutputs written to {out.resolve()}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()</code></pre>
+</section>
+
+<section aria-labelledby="s-cmp">
+  <h2 id="s-cmp">Comparing the two scripts</h2>
+  <p>The two scripts implement the same method and give the same numbers. Run on the same eight simulated vertices, they produced identical values in every column of <code>pairs.csv</code> and <code>cells.csv</code>. They differ in how you run them and what they need.</p>
+  <div style="overflow-x:auto">
+  <table class="cmp">
+    <thead><tr><th scope="col"></th><th scope="col">R (<code>od_congestion.R</code>)</th><th scope="col">Python (<code>od_congestion.py</code>)</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Settings</th><td>A <code>config</code> list at the top of the file</td><td>Command-line options</td></tr>
+      <tr><th scope="row">Required packages</th><td><code>httr2</code>, <code>jsonlite</code></td><td>None (standard library, Python 3.9+; <code>tzdata</code> on Windows)</td></tr>
+      <tr><th scope="row">Optional map</th><td>ggplot2</td><td>matplotlib</td></tr>
+      <tr><th scope="row">Vertices</th><td><code>vertex_mode = "grid"</code>, <code>"random"</code> or <code>"csv"</code></td><td><code>--grid NX NY</code>, <code>--random N</code> or <code>--points file.csv</code></td></tr>
+      <tr><th scope="row">Departure time format</th><td><code>"2026-12-17 08:30"</code></td><td><code>2026-12-17T08:30</code></td></tr>
+      <tr><th scope="row">Testing without a key</th><td><code>simulate = TRUE</code>, <code>dry_run = TRUE</code></td><td><code>--simulate</code>, <code>--dry-run</code></td></tr>
+      <tr><th scope="row">Before billed requests</th><td>Asks in the console; in a batch <code>Rscript</code> run set <code>ask_confirm = FALSE</code></td><td>Asks y/N; <code>--yes</code> skips the question</td></tr>
+      <tr><th scope="row">Busy or failed requests</th><td>Up to 5 tries through <code>httr2::req_retry</code></td><td>Up to 5 tries, waiting 1, 2, 4 and 8 s</td></tr>
+      <tr><th scope="row">Results</th><td>Files, plus a <code>result</code> list of data frames in the session</td><td>Files only</td></tr>
+      <tr><th scope="row">Matrix CSV header</th><td>First header cell empty (R row names)</td><td>First header cell <code>origin\destination</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>What is the same</h3>
+  <p>The API endpoint and the fields requested; the batching, which keeps each request within 100 origin × destination elements with traffic-aware routing (625 otherwise); the check that departure times are in the future; the four indices and both ways of aggregating per origin; the output files and their columns; the metadata and raw responses; and the formula for the synthetic travel times.</p>
+  <h3>Which to use</h3>
+  <p>Choose <strong>R</strong> if the analysis continues in R, for example mapping with <code>sf</code> or modelling the indices, since the results arrive as data frames. Choose <strong>Python</strong> for runs from a terminal or a scheduler, such as repeated queries at several times of day, or on a machine where you cannot install packages, since it needs nothing beyond Python itself.</p>
 </section>
 
 <section aria-labelledby="s-refs">
@@ -217,7 +1119,6 @@ function simulated(){
 
 /* ---------- state ---------- */
 let D = simulated(), sel = 0, metric = "tti";
-const INTRO = $("example-intro").innerHTML;
 
 const val = (o,d)=>{ const p = D.P.get(o+"|"+d); if(!p) return null; return metric==="tti" ? p.tp/p.tf : p.tp-p.tf; };
 const fmt = v => v==null ? "–" : (metric==="tti" ? v.toFixed(2) : v.toFixed(1));
@@ -326,59 +1227,22 @@ document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",(
 }));
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", drawAll);
 
-/* ---------- loading the scripts' CSV output ---------- */
-function parseCSV(text){
-  const rows=[]; let row=[], f="", q=false;
-  for(let k=0;k<text.length;k++){
-    const c=text[k];
-    if(q){ if(c==='"'){ if(text[k+1]==='"'){ f+='"'; k++; } else q=false; } else f+=c; }
-    else if(c==='"') q=true;
-    else if(c===','){ row.push(f); f=""; }
-    else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[k+1]==='\n') k++; row.push(f); rows.push(row); row=[]; f=""; }
-    else f+=c;
+/* ---------- code boxes: copy and download ---------- */
+function say(key,msg){ const e=$("st-"+key); e.textContent=msg; setTimeout(()=>{ if(e.textContent===msg) e.textContent=""; }, 3000); }
+document.querySelectorAll("[data-copy]").forEach(btn=>btn.addEventListener("click", async ()=>{
+  const key=btn.dataset.copy, el=$("code-"+key);
+  try{ await navigator.clipboard.writeText(el.textContent); say(key,"Copied to the clipboard."); }
+  catch(e){
+    const r=document.createRange(); r.selectNodeContents(el);
+    const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    say(key,"Copying was blocked by the browser; the code is selected, press Ctrl+C (Cmd+C on a Mac).");
   }
-  if(f!==""||row.length){ row.push(f); rows.push(row); }
-  const head = (rows.shift()||[]).map(h=>h.trim().replace(/^﻿/,""));
-  return rows.filter(r=>r.some(x=>x.trim()!=="")).map(r=>Object.fromEntries(head.map((h,k)=>[h,(r[k]??"").trim()])));
-}
-const readFile = f => new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(r.error); r.readAsText(f); });
-function status(msg, err){ const s=$("status"); s.textContent=msg; s.className = err ? "err" : ""; }
-
-$("b-load").addEventListener("click", async ()=>{
-  const fv=$("f-v").files[0], fp=$("f-p").files[0];
-  if(!fv||!fp){ status("Choose both files first: vertices.csv and pairs.csv.", true); return; }
-  try{
-    const vr = parseCSV(await readFile(fv)), pr = parseCSV(await readFile(fp));
-    for(const c of ["id","lon","lat"]) if(!(c in (vr[0]||{}))) throw new Error(`vertices.csv needs a column named "${c}".`);
-    for(const c of ["origin","destination","t_peak_min","t_free_min"]) if(!(c in (pr[0]||{}))) throw new Error(`pairs.csv needs a column named "${c}".`);
-    const V = vr.map(r=>({id:String(r.id),lon:+r.lon,lat:+r.lat}));
-    if(V.some(v=>!isFinite(v.lon)||!isFinite(v.lat))) throw new Error("vertices.csv has a lon or lat that is not a number.");
-    if(V.length<2) throw new Error("vertices.csv needs at least two vertices.");
-    const ids = new Set(V.map(v=>v.id)), P = new Map(); let skipped=0;
-    pr.forEach(r=>{
-      const valid = r.valid===undefined || /^(true|1)$/i.test(r.valid);
-      const tp = parseFloat(r.t_peak_min), tf = parseFloat(r.t_free_min);
-      if(!valid || !isFinite(tp) || !isFinite(tf) || tf<=0 || !ids.has(String(r.origin)) || !ids.has(String(r.destination)) || String(r.origin)===String(r.destination)){ skipped++; return; }
-      P.set(String(r.origin)+"|"+String(r.destination), {tp, tf, km: r.distance_km!==undefined && r.distance_km!=="" ? parseFloat(r.distance_km) : NaN});
-    });
-    if(!P.size) throw new Error("No valid pairs found in pairs.csv.");
-    const lons=V.map(v=>v.lon), lats=V.map(v=>v.lat);
-    const padX=(Math.max(...lons)-Math.min(...lons))*.06||.005, padY=(Math.max(...lats)-Math.min(...lats))*.06||.005;
-    D = {V, P, bbox:{w:Math.min(...lons)-padX, s:Math.min(...lats)-padY, e:Math.max(...lons)+padX, n:Math.max(...lats)+padY}, simulated:false};
-    sel = 0;
-    $("data-badge").textContent = "your data";
-    $("example-intro").innerHTML = `Your ${V.length} vertices, from <code>${fv.name}</code> and <code>${fp.name}</code>. With ${V.length} vertices there are ${V.length} × ${V.length-1} = ${V.length*(V.length-1)} ordered pairs; ${P.size} have a route in both scenarios. Select a vertex on the map or a row of the matrix to make it the origin.`;
-    drawAll();
-    status(`Loaded ${V.length} vertices and ${P.size} valid pairs${skipped?`; ${skipped} rows left out (invalid, no route or self-pairs)`:""}.`);
-  }catch(e){ status(e.message || String(e), true); }
-});
-$("b-reset").addEventListener("click", ()=>{
-  D = simulated(); sel = 0;
-  $("data-badge").textContent = "simulated data";
-  $("example-intro").innerHTML = INTRO;
-  status(""); drawAll();
-});
-
+}));
+document.querySelectorAll("[data-dl]").forEach(btn=>btn.addEventListener("click", ()=>{
+  const url=URL.createObjectURL(new Blob([$("code-"+btn.dataset.dl).textContent+"\n"],{type:"text/plain"}));
+  const a=document.createElement("a"); a.href=url; a.download=btn.dataset.name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+}));
 drawAll();
 })();
 </script>
