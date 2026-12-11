@@ -7,24 +7,6 @@ free-flow departure time, and the ratio of the two travel times gives a travel t
 
 The page has no build step and no external libraries: `index.html` is the whole site.
 
-## Publish on GitHub Pages
-
-1. Create a repository on GitHub and add `index.html` (and this README) to the root of
-   the `main` branch.
-2. In the repository, go to **Settings → Pages**.
-3. Under **Build and deployment**, set **Source** to *Deploy from a branch*, choose
-   `main` and `/ (root)`, and save.
-4. After a minute or two the site is live at
-   `https://<your-user-name>.github.io/<repository-name>/`.
-
-To preview locally, open `index.html` in a browser.
-
-## Show your own results
-
-The companion scripts `od_congestion.py` and `od_congestion.R` query the Google Routes API
-and write `vertices.csv` and `pairs.csv`. Under **Use your own results** on the page,
-choose both files and select **Show my results**. The files are read in the browser and
-not uploaded anywhere.
 
 Expected columns:
 
