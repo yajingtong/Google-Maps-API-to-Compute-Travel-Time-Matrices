@@ -5,10 +5,24 @@ origin–destination pair of eight vertices in a bounding box is queried at a pe
 free-flow departure time, and the ratio of the two travel times gives a travel time index
 (TTI) for each pair and each origin.
 
-The page has no build step and no external libraries: `index.html` is the whole site.
+## Code
+
+The page includes two scripts that run the method for a real study area, each shown in
+full with buttons to copy it or download it:
+
+- `od_congestion.R` — settings in a `config` list at the top; needs `httr2` and
+  `jsonlite` (`ggplot2` for the optional map); returns the results as data frames.
+- `od_congestion.py` — settings as command-line options; needs only Python 3.9 or later
+  (`matplotlib` for the optional map, `tzdata` on Windows).
+
+Both place vertices in a bounding box, query every pair at a peak and a free-flow
+departure time through the Google Routes API (`computeRouteMatrix`), and compute the
+delay, TTI, CI and log index for each pair and each origin. They write the same files and,
+run on the same simulated vertices, give identical values. Both can run with synthetic
+travel times, without an API key. The page compares them in detail.
 
 
-Expected columns:
+Input columns:
 
 | File | Required columns | Optional |
 |---|---|---|
@@ -16,26 +30,13 @@ Expected columns:
 | `pairs.csv` | `origin`, `destination`, `t_peak_min`, `t_free_min` | `valid`, `distance_km` |
 
 Rows with `valid` = `FALSE`, a missing time, or `origin` equal to `destination` are left out.
-The matrix is drawn for up to 16 vertices; larger data sets show the map and the table only.
-
-
-
-## R code
-
-The page includes the full R script, `od_congestion.R`, with buttons to copy it or download
-it as a file. The script places vertices in a bounding box, queries every pair at a peak and
-a free-flow departure time through the Google Routes API (`computeRouteMatrix`), and
-computes the delay, TTI, CI and log index for each pair and each origin. With
-`simulate = TRUE` (the default) it uses synthetic travel times and needs no API key.
-
-## Note on the default example
+The matrix is drawn for up to 16 vertices; larger data sets show the map and the table only.## Note on the example
 
 The vertex coordinates are illustrative and the travel times are simulated, not Google
 output: free-flow time is 1.5 minutes of start and end time plus road distance
 (1.35 × straight-line) at 40 km/h, and the peak slows the moving part of a trip more for
 routes passing near the centre.
 
-## References
 
 ## References
 
