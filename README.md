@@ -7,8 +7,7 @@ free-flow departure time, and the ratio of the two travel times gives a travel t
 
 ## Code
 
-The page includes two scripts that run the method for a real study area, each shown in
-full with buttons to copy it or download it:
+In here I compared two source:
 
 - `od_congestion.R` — settings in a `config` list at the top; needs `httr2` and
   `jsonlite` (`ggplot2` for the optional map); returns the results as data frames.
