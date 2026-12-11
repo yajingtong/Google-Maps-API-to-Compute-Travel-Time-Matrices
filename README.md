@@ -18,12 +18,24 @@ Expected columns:
 Rows with `valid` = `FALSE`, a missing time, or `origin` equal to `destination` are left out.
 The matrix is drawn for up to 16 vertices; larger data sets show the map and the table only.
 
+
+
+## R code
+
+The page includes the full R script, `od_congestion.R`, with buttons to copy it or download
+it as a file. The script places vertices in a bounding box, queries every pair at a peak and
+a free-flow departure time through the Google Routes API (`computeRouteMatrix`), and
+computes the delay, TTI, CI and log index for each pair and each origin. With
+`simulate = TRUE` (the default) it uses synthetic travel times and needs no API key.
+
 ## Note on the default example
 
 The vertex coordinates are illustrative and the travel times are simulated, not Google
 output: free-flow time is 1.5 minutes of start and end time plus road distance
 (1.35 × straight-line) at 40 km/h, and the peak slows the moving part of a trip more for
 routes passing near the centre.
+
+## References
 
 ## References
 
